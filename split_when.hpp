@@ -1,12 +1,14 @@
 #pragma once
-
 #include <functional>
 #include <ranges>
 
 namespace std::ranges {
 
-template<view V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires input_range<V>
+template<class Pred>
+concept object = is_object_v<Pred>;
+
+template<input_range V, indirect_unary_predicate<iterator_t<V>> Pred>
+  requires view<V> && object<Pred>
 struct split_by_view : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
@@ -145,8 +147,8 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
   }
 };
 
-template<view V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires forward_range<V>
+template<forward_range V, indirect_unary_predicate<iterator_t<V>> Pred>
+  requires view<V> && object<Pred>
 struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
