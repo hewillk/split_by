@@ -4,11 +4,11 @@
 
 namespace std::ranges {
 
-template<class Pred>
-concept object = is_object_v<Pred>;
+template<class F, class I>
+concept indirect_unary_predicate_object = indirect_unary_predicate<F, I> && is_object_v<F>;
 
-template<input_range V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires view<V> && object<Pred>
+template<view V, indirect_unary_predicate_object<iterator_t<V>> Pred>
+  requires input_range<V>
 struct split_by_view : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
@@ -87,8 +87,8 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
 
     constexpr outer_iterator&
     operator++() {
-      auto& current = *parent_->current_;
       const auto end = ranges::end(parent_->base_);
+      auto& current = *parent_->current_;
       current = ranges::find_if(std::move(current), end, std::ref(*parent_->pred_));
       if (current == end) {
         has_segment_ = false;
@@ -147,8 +147,8 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
   }
 };
 
-template<forward_range V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires view<V> && object<Pred>
+template<view V, indirect_unary_predicate_object<iterator_t<V>> Pred>
+  requires forward_range<V>
 struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
@@ -193,10 +193,9 @@ struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
     constexpr iterator&
     operator++() {
       current_ = next_.begin();
-      const auto end = ranges::end(parent_->base_);
-      if (current_ != end) {
+      if (current_ != ranges::end(parent_->base_)) {
         current_ = next_.end();
-        if (current_ == end) {
+        if (current_ == ranges::end(parent_->base_)) {
           // The input ends with a delimiter run: one more (empty) segment.
           trailing_empty_ = true;
           next_ = {current_, current_};
