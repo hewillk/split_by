@@ -1,10 +1,12 @@
+#pragma once
+
 #include <functional>
 #include <ranges>
 
 namespace std::ranges {
 
 template<view V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires input_range<V> /* && is_object_v<Pred> */
+  requires input_range<V>
 struct split_by_view : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
@@ -71,28 +73,14 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
 
     using iterator_concept = input_iterator_tag;
     using difference_type = range_difference_t<V>;
-
-    struct value_type : view_interface<value_type> {
-      split_by_view* parent_;  // exposition only
-      constexpr explicit value_type(split_by_view* parent) : parent_(parent) { }
-
-      constexpr inner_iterator
-      begin() const noexcept {
-        return inner_iterator{parent_};
-      }
-
-      constexpr default_sentinel_t
-      end() const noexcept {
-        return default_sentinel;
-      }
-    };
+    using value_type = subrange<inner_iterator, default_sentinel_t>;
 
     outer_iterator(outer_iterator&&) = default;
     outer_iterator& operator=(outer_iterator&&) = default;
 
     constexpr value_type
     operator*() const {
-      return value_type{parent_};
+      return {inner_iterator{parent_}, {}};
     }
 
     constexpr outer_iterator&
@@ -158,7 +146,7 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
 };
 
 template<view V, indirect_unary_predicate<iterator_t<V>> Pred>
-  requires forward_range<V> /* && is_object_v<Pred> */
+  requires forward_range<V>
 struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
   __detail::__box<Pred> pred_;
@@ -207,7 +195,7 @@ struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
       if (current_ != end) {
         current_ = next_.end();
         if (current_ == end) {
-          // The input ends with a delimiter run: one more (empty) piece.
+          // The input ends with a delimiter run: one more (empty) segment.
           trailing_empty_ = true;
           next_ = {current_, current_};
         } else
