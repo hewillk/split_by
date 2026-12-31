@@ -8,12 +8,28 @@ namespace std::ranges {
 template<class F, class I>
 concept indirect_unary_predicate_object = indirect_unary_predicate<F, I> && is_object_v<F>;
 
+template<class T>
+using movable_box =
+#ifdef __clang__
+  __movable_box<T>;
+#elif defined(__GNUC__)
+  __detail::__box<T>;
+#endif
+
+template<class T>
+using non_propagating_cache =
+#ifdef __clang__
+  __non_propagating_cache<T>;
+#elif defined(__GNUC__)
+  __detail::__non_propagating_cache<T>;
+#endif
+
 template<view V, indirect_unary_predicate_object<iterator_t<V>> Pred>
   requires input_range<V>
 struct split_by_view : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
-  __detail::__box<Pred> pred_;
-  __detail::__non_propagating_cache<iterator_t<V>> current_;
+  movable_box<Pred> pred_;
+  non_propagating_cache<iterator_t<V>> current_;
 
   struct inner_iterator {
     split_by_view* parent_ = nullptr;
@@ -116,7 +132,7 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
   = default;
 
   constexpr explicit split_by_view(V base, Pred pred)
-    : base_(std::move(base)), pred_(std::move(pred)) { }
+    : base_(std::move(base)), pred_(in_place, std::move(pred)) { }
 
   constexpr V
   base() const&
@@ -137,7 +153,11 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
 
   constexpr auto
   begin() {
+  #ifdef __clang__
+    current_.__emplace(ranges::begin(base_));
+  #elif defined(__GNUC__)
     current_ = ranges::begin(base_);
+  #endif
     // An empty source has no segments; otherwise the first segment exists (it may be empty).
     return outer_iterator{this, *current_ != ranges::end(base_)};
   }
@@ -146,14 +166,13 @@ struct split_by_view : view_interface<split_by_view<V, Pred>> {
   end() const noexcept {
     return default_sentinel;
   }
-};
+};  // namespace std::ranges
 
 template<view V, indirect_unary_predicate_object<iterator_t<V>> Pred>
   requires forward_range<V>
 struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
   V base_ = V();
-  __detail::__box<Pred> pred_;
-  __detail::__non_propagating_cache<subrange<iterator_t<V>>> cached_next_;
+  movable_box<Pred> pred_;
 
   constexpr subrange<iterator_t<V>>
   find_next(iterator_t<V> it) {
@@ -238,7 +257,7 @@ struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
   = default;
 
   constexpr explicit split_by_view(V base, Pred pred)
-    : base_(std::move(base)), pred_(std::move(pred)) { }
+    : base_(std::move(base)), pred_(in_place, std::move(pred)) { }
 
   constexpr V
   base() const&
@@ -259,9 +278,10 @@ struct split_by_view<V, Pred> : view_interface<split_by_view<V, Pred>> {
 
   constexpr iterator
   begin() {
-    if (!cached_next_)
-      cached_next_ = find_next(ranges::begin(base_));
-    return {this, ranges::begin(base_), *cached_next_};
+    // TODO: In order to provide the amortized constant time complexity required by the range
+    // concept, this function caches the result within the split_by_view for use on subsequent
+    // calls.
+    return {this, ranges::begin(base_), find_next(ranges::begin(base_))};
   }
 
   constexpr auto
@@ -277,21 +297,50 @@ template<class R, class Pred>
 split_by_view(R&&, Pred) -> split_by_view<views::all_t<R>, Pred>;
 
 namespace views {
-
-struct SplitBy : __adaptor::_RangeAdaptor<SplitBy> {
-  template<viewable_range R, class Pred>
-    requires requires { split_by_view(std::declval<R>(), std::declval<Pred>()); }
-  constexpr auto
-  operator()(R&& r, Pred&& pred) const {
-    return split_by_view(std::forward<R>(r), std::forward<Pred>(pred));
+#ifdef __clang__
+namespace __split_by {
+struct __fn {
+  template<class _Range, class _Pred>
+  [[nodiscard]] constexpr auto
+  operator()(_Range&& __range, _Pred&& __pred) const noexcept(
+    noexcept(/**/ split_by_view(std::forward<_Range>(__range), std::forward<_Pred>(__pred))))
+    -> decltype(/*--*/ split_by_view(std::forward<_Range>(__range), std::forward<_Pred>(__pred))) {
+    return /*-------------*/ split_by_view(std::forward<_Range>(__range),
+                                           std::forward<_Pred>(__pred));
   }
 
-  using _RangeAdaptor<SplitBy>::operator();
+  template<class _Pred>
+    requires constructible_from<decay_t<_Pred>, _Pred>
+  [[nodiscard]] constexpr auto
+  operator()(_Pred&& __pred) const noexcept(is_nothrow_constructible_v<decay_t<_Pred>, _Pred>) {
+    return __pipeable(std::__bind_back(*this, std::forward<_Pred>(__pred)));
+  }
+};
+}  // namespace __split_by
+inline namespace __cpo {
+inline constexpr auto split_by = __split_by::__fn{};
+}  // namespace __cpo
+#elif defined(__GNUC__)
+namespace __detail {
+template<typename _Range, typename _Pred>
+concept __can_split_by_view =
+  requires { split_by_view(std::declval<_Range>(), std::declval<_Pred>()); };
+}  // namespace __detail
+
+struct _SplitBy : __adaptor::_RangeAdaptor<_SplitBy> {
+  template<viewable_range _Range, typename _Pred>
+    requires __detail::__can_split_by_view<_Range, _Pred>
+  constexpr auto
+  operator() [[nodiscard]] (_Range&& __r, _Pred&& __pred) const {
+    return split_by_view(std::forward<_Range>(__r), std::forward<_Pred>(__pred));
+  }
+
+  using __adaptor::_RangeAdaptor<_SplitBy>::operator();
   static constexpr int _S_arity = 2;
   static constexpr bool _S_has_simple_extra_args = true;
 };
-
-inline constexpr SplitBy split_by;
+inline constexpr _SplitBy split_by;
+#endif
 }  // namespace views
 
 }  // namespace std::ranges
