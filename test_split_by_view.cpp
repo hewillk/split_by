@@ -2,11 +2,13 @@
 //
 // Standalone runtime/concept tests for split_by_view.
 // Adjust the include below to the filename containing your implementation.
-#include "split_by.hpp"
+
 #include <algorithm>
 #include <cassert>
+#include <print>
 #include <sstream>
 #include <vector>
+#include "split_by.hpp"
 
 namespace ranges = std::ranges;
 namespace views = std::ranges::views;
@@ -454,6 +456,23 @@ test_string_split() {
   test("now  is \t the\ttime", (int (*)(int))&std::isspace, {"now", "is", "the", "time"});
 }
 
+void
+test_split_vs_split_by_impl(std::string_view s) {
+  auto is_comma = [](char c) { return c == ','; };
+  std::println("{::?s} {::?s}", s | std::views::split(','), s | std::views::split_by(is_comma));
+}
+
+void
+test_split_vs_split_by() {
+  test_split_vs_split_by_impl("");
+  test_split_vs_split_by_impl("a");
+  test_split_vs_split_by_impl(",");
+  test_split_vs_split_by_impl(",,,");
+  test_split_vs_split_by_impl("a,,b");
+  test_split_vs_split_by_impl(",a,");
+  test_split_vs_split_by_impl(",,a,,b,,");
+}
+
 int
 main() {
   test_iterator_concepts();
@@ -470,4 +489,14 @@ main() {
   test_pipe_syntax();
   test_iter_move_and_swap();
   test_string_split();
+  test_split_vs_split_by();
+
+  std::istringstream in("1 2 0 3 0 0 4 5 6");
+  for (auto group :
+       std::views::istream<int>(in) | std::views::split_by([](int i) { return i == 0; }))
+    std::print("{} ", std::ranges::fold_left(group, 0, std::plus{}));
+  // prints 3, 3 and 15 on separate lines
+  std::string_view str = "the  quick \t\tbrown \n fox jumps";
+  auto words = str | std::views::split_by([](unsigned char c) { return isspace(c); });
+  std::print("{::?s}", words);   // prints ["the", "quick", "brown", "fox", "jumps"]
 }
