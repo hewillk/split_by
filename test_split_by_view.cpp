@@ -1,26 +1,12 @@
-// 動機：切空白字串非常頻繁的操作。
-// 討論：
-// 1. 我們叫做split_by而不是split_when，與chunk : chunk_by， split對應。
-// 2. split的行為是最直覺的行為，就是一元微詞連續切。
-// 3. 我們不支援(iterator, sentinel) 雙參數重載，這其實可以用chunk_by達到類似的效果。
-// 4. 我們支援input_range以及forward_range，兩者的設計的大致介紹。
-// 5. 皆不支援const可迭代，因為一個要存迭代器本體，一個要存迭代器快取。
 // test_split_by_view.cpp
 //
 // Standalone runtime/concept tests for split_by_view.
 // Adjust the include below to the filename containing your implementation.
-
+#include "split_by.hpp"
 #include <algorithm>
 #include <cassert>
-#include <concepts>
-#include <functional>
-#include <memory>
-#include <ranges>
 #include <sstream>
-#include <type_traits>
-#include <utility>
 #include <vector>
-#include "split_by.hpp"
 
 namespace ranges = std::ranges;
 namespace views = std::ranges::views;
